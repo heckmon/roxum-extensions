@@ -1,0 +1,116 @@
+import json, os, pathlib, re, subprocess, sys, tempfile
+
+HEAD = "head"
+BASE_SHA, HEAD_SHA = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
+PR_AUTHOR = os.environ["PR_AUTHOR"].lower()
+
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{2,39}$")
+PATH_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]*$")
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+REPO_RE = re.compile(r"^https://github\.com/([^/]+)/([^/]+?)(\.git)?$", re.I)
+FILE_RE = re.compile(r"^extensions/([a-z0-9][a-z0-9-]{2,39})\.json$")
+RESERVED = {"roxum", "core", "official", "builtin"}
+ALLOWED_KEYS = {"repo", "commit", "path"}
+
+errors = []
+
+def git(*args, cwd=HEAD):
+    return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
+
+def show(rev, path):
+    try:
+        return git("show", f"{rev}:{path}")
+    except subprocess.CalledProcessError:
+        return None
+
+def owner_of(repo_url):
+    m = REPO_RE.match(repo_url or "")
+    return m.group(1).lower() if m else None
+
+def valid_path(path):
+    if path == "": return True
+    parts = path.split("/")
+    return (PATH_RE.match(path) is not None
+            and ".." not in parts and "" not in parts)
+
+def check_package(repo_url, sha, path, name):
+    tmp = tempfile.mkdtemp()
+    git("init", "-q", cwd=tmp)
+    try:
+        git("fetch", "-q", "--depth", "1", repo_url, sha, cwd=tmp)
+    except subprocess.CalledProcessError:
+        errors.append(f"'{name}': cannot fetch commit {sha[:8]} from {repo_url}")
+        return
+    pkg_path = f"{path}/package.json" if path else "package.json"
+    try:
+        pkg = json.loads(git("show", f"FETCH_HEAD:{pkg_path}", cwd=tmp))
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
+        errors.append(f"'{name}': {pkg_path} missing or invalid at {sha[:8]}")
+        return
+    if pkg.get("name") != name:
+        errors.append(f"'{name}': {pkg_path} name is '{pkg.get('name')}', expected '{name}'")
+    if not str(pkg.get("description", "")).strip():
+        errors.append(f"'{name}': {pkg_path} needs a description")
+
+changes = git("diff", "--no-renames", "--name-status", BASE_SHA, HEAD_SHA).splitlines()
+for line in changes:
+    status, path = line.split("\t", 1)
+    if not FILE_RE.match(path):
+        errors.append(f"'{path}': not allowed in an extension submission")
+
+for line in changes:
+    status, path = line.split("\t", 1)
+    m = FILE_RE.match(path)
+    if not m:
+        continue
+    name = m.group(1)
+    base_raw, head_raw = show(BASE_SHA, path), show(HEAD_SHA, path)
+
+    if base_raw is not None:
+        base_owner = owner_of(json.loads(base_raw)["repo"])
+        if base_owner != PR_AUTHOR:
+            errors.append(f"'{name}' is owned by '{base_owner}'; you cannot change or remove it")
+            continue
+
+    if head_raw is None:
+        continue
+
+    if base_raw is None:
+        if not NAME_RE.match(name):
+            errors.append(f"'{name}': use lowercase letters, digits and hyphens")
+        if name in RESERVED:
+            errors.append(f"'{name}' is a reserved name")
+
+    try:
+        entry = json.loads(head_raw)
+    except json.JSONDecodeError:
+        errors.append(f"'{name}': invalid JSON")
+        continue
+
+    unknown = set(entry) - ALLOWED_KEYS
+    if unknown:
+        errors.append(f"'{name}': unknown keys {sorted(unknown)}")
+    if owner_of(entry.get("repo")) != PR_AUTHOR:
+        errors.append(f"'{name}': repo URL must be under github.com/{PR_AUTHOR}/")
+    path_value = entry.get("path", "")
+    if not valid_path(path_value):
+        errors.append(f"'{name}': invalid path '{path_value}'")
+    if not SHA_RE.match(entry.get("commit", "")):
+        errors.append(f"'{name}': commit must be a full 40-character SHA")
+    elif valid_path(path_value):
+        check_package(entry["repo"], entry["commit"], path_value, name)
+
+sources = {}
+for f in pathlib.Path(HEAD, "extensions").glob("*.json"):
+    entry = json.loads(f.read_text())
+    key = (entry["repo"].lower().rstrip("/"), entry.get("path", ""))
+    if key in sources:
+        errors.append(f"'{f.stem}' and '{sources[key]}' point at the same repo and path")
+    sources[key] = f.stem
+
+if errors:
+    print("Registry validation failed:")
+    for e in errors:
+        print(f" - {e}")
+    sys.exit(1)
+print("Registry validation passed.")
