@@ -52,6 +52,18 @@ def check_package(repo_url, sha, path, name):
     if not str(pkg.get("description", "")).strip():
         errors.append(f"'{name}': {pkg_path} needs a description")
 
+    category = pkg.get("roxum", {}).get("category")
+    if category is not None and not re.match(r"^[a-z][a-z0-9-]{1,31}$", str(category)):
+        errors.append(f"'{name}': roxum.category must be lowercase letters, digits and hyphens")
+
+    icon = pkg.get("icon")
+    if icon is not None:
+        icon_path = f"{path}/{icon}" if path else icon
+        if not icon.lower().endswith((".svg", ".png")) or ".." in icon.split("/"):
+            errors.append(f"'{name}': icon must be a relative .svg or .png path")
+        elif subprocess.run(["git", "cat-file", "-e", f"FETCH_HEAD:{icon_path}"], cwd=tmp, capture_output=True).returncode != 0:
+            errors.append(f"'{name}': icon file {icon_path} is missing at {sha[:8]}")
+
 changes = git("diff", "--no-renames", "--name-status", BASE_SHA, HEAD_SHA).splitlines()
 for line in changes:
     status, path = line.split("\t", 1)
