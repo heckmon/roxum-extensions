@@ -64,7 +64,7 @@ def check_package(repo_url, sha, path, name):
         elif subprocess.run(["git", "cat-file", "-e", f"FETCH_HEAD:{icon_path}"], cwd=tmp, capture_output=True).returncode != 0:
             errors.append(f"'{name}': icon file {icon_path} is missing at {sha[:8]}")
 
-changes = git("diff", "--no-renames", "--name-status", BASE_SHA, HEAD_SHA).splitlines()
+changes = git("diff", "--no-renames", "--name-status", f"{BASE_SHA}...{HEAD_SHA}").splitlines()
 for line in changes:
     status, path = line.split("\t", 1)
     if not FILE_RE.match(path):
@@ -112,13 +112,37 @@ for line in changes:
     elif valid_path(path_value):
         check_package(entry["repo"], entry["commit"], path_value, name)
 
+def entries_at(rev):
+    result = {}
+    for path in git("ls-tree", "--name-only", rev, "extensions/").splitlines():
+        if not FILE_RE.match(path):
+            continue
+        raw = show(rev, path)
+        if raw is None:
+            continue
+        try:
+            result[path] = json.loads(raw)
+        except json.JSONDecodeError:
+            pass
+    return result
+
+effective = entries_at(BASE_SHA)
+for line in changes:
+    status, path = line.split("\t", 1)
+    if not FILE_RE.match(path): continue
+    effective.pop(path, None)
+    raw = show(HEAD_SHA, path)
+    if raw is not None:
+        try: effective[path] = json.loads(raw)
+        except json.JSONDecodeError: pass
+
 sources = {}
-for f in pathlib.Path(HEAD, "extensions").glob("*.json"):
-    entry = json.loads(f.read_text())
-    key = (entry["repo"].lower().rstrip("/"), entry.get("path", ""))
+for path, entry in sorted(effective.items()):
+    key = (entry.get("repo", "").lower().rstrip("/"), entry.get("path", ""))
     if key in sources:
-        errors.append(f"'{f.stem}' and '{sources[key]}' point at the same repo and path")
-    sources[key] = f.stem
+        errors.append(f"'{path}' and '{sources[key]}' point at the same repo and path")
+    else:
+        sources[key] = path
 
 if errors:
     print("Registry validation failed:")
