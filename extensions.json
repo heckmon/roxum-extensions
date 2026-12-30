@@ -1,6 +1,19 @@
 {
- "extensions": [
-   
- ],
- "count": 0
+  "extensions": [
+    {
+      "name": "roxum-c-cpp",
+      "author": "heckmon",
+      "repo": "https://github.com/heckmon/roxum-core",
+      "path": "roxum-c-cpp",
+      "commit": "3dddccdfc4c086078e4120d3ed60fba50e95c472"
+    },
+    {
+      "name": "roxum-python",
+      "author": "heckmon",
+      "repo": "https://github.com/heckmon/roxum-core",
+      "path": "roxum-python",
+      "commit": "3dddccdfc4c086078e4120d3ed60fba50e95c472"
+    }
+  ],
+  "count": 2
 }
