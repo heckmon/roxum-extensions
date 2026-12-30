@@ -48,19 +48,31 @@ def fetch_commit(repo, sha, target):
         raise MetadataError(f"cannot fetch {sha[:8]} from {repo}: {error.stderr.strip()}")
 
 
+def raw_url(owner, repo_name, commit, rel_path):
+    return f"https://raw.githubusercontent.com/{owner}/{repo_name}/{commit}/{rel_path}"
+
+
 def read_metadata(entry, checkout):
     owner, repo_name = parse_repo(entry["repo"])
     sub = entry.get("path", "")
     join = lambda p: f"{sub}/{p}" if sub else p
 
+    package_rel = join("package.json")
     try:
-        package = json.loads(git(["show", f"FETCH_HEAD:{join('package.json')}"], checkout))
+        package = json.loads(git(["show", f"FETCH_HEAD:{package_rel}"], checkout))
     except (subprocess.CalledProcessError, json.JSONDecodeError):
         raise MetadataError("package.json missing or invalid at the pinned commit")
 
-    metadata = {}
-    roxum = package.get("roxum") or {}
+    description = package.get("description")
+    if not isinstance(description, str) or not description.strip():
+        raise MetadataError("package.json needs a non-empty description")
 
+    metadata = {
+        "description": description.strip(),
+        "package_json": raw_url(owner, repo_name, entry["commit"], package_rel),
+    }
+
+    roxum = package.get("roxum") or {}
     if "category" in roxum:
         category = roxum["category"]
         if not isinstance(category, str) or not CATEGORY_RE.match(category):
@@ -78,10 +90,7 @@ def read_metadata(entry, checkout):
             git(["cat-file", "-e", f"FETCH_HEAD:{icon_path}"], checkout)
         except subprocess.CalledProcessError:
             raise MetadataError(f"icon file not found at the pinned commit: {icon_path}")
-        metadata["icon"] = (
-            f"https://raw.githubusercontent.com/{owner}/{repo_name}/"
-            f"{entry['commit']}/{icon_path}"
-        )
+        metadata["icon"] = raw_url(owner, repo_name, entry["commit"], icon_path)
 
     return metadata
 
