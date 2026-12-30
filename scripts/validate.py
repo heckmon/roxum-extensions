@@ -9,6 +9,7 @@ PATH_RE = re.compile(r"^[a-z0-9][a-z0-9/_-]*$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 REPO_RE = re.compile(r"^https://github\.com/([^/]+)/([^/]+?)(\.git)?$", re.I)
 FILE_RE = re.compile(r"^extensions/([a-z0-9][a-z0-9-]{2,39})\.json$")
+SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
 RESERVED = {"roxum", "core", "official", "builtin"}
 ALLOWED_KEYS = {"repo", "commit", "path"}
 
@@ -18,10 +19,64 @@ def git(*args, cwd=HEAD):
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout
 
 def show(rev, path):
+    try:return git("show", f"{rev}:{path}")
+    except subprocess.CalledProcessError:return None
+
+def parse_version(value):
+    match = SEMVER_RE.match(str(value))
+    return tuple(int(part) for part in match.groups()) if match else None
+
+def history_entries(name):
+    rel = f"extensions/{name}.json"
+    result = []
+    for commit in git("log", "--format=%H", BASE_SHA, "--", rel).split():
+        raw = show(commit, rel)
+        if raw is None:
+            continue
+        try:
+            data = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        result.append((data.get("repo"), data.get("path", ""), data.get("commit")))
+    return result
+
+def version_at_commit(repo, path, commit):
+    tmp = tempfile.mkdtemp()
+    git("init", "-q", cwd=tmp)
     try:
-        return git("show", f"{rev}:{path}")
-    except subprocess.CalledProcessError:
+        git("fetch", "-q", "--depth", "1", repo, commit, cwd=tmp)
+        pkg_path = f"{path}/package.json" if path else "package.json"
+        return json.loads(git("show", f"FETCH_HEAD:{pkg_path}", cwd=tmp)).get("version")
+    except (subprocess.CalledProcessError, json.JSONDecodeError):
         return None
+
+def check_version(name, pkg, entry, base_entry):
+    current_text = pkg.get("version")
+    current = parse_version(current_text)
+    if current is None:
+        errors.append(f"'{name}': package.json version must be MAJOR.MINOR.PATCH, found '{current_text}'")
+        return
+
+    if base_entry is not None and base_entry.get("commit") == entry["commit"]:
+        return  # same commit as main, so nothing new is being released
+
+    previous = []
+    for repo, path, commit in history_entries(name):
+        if not repo or not commit:
+            continue
+        text = version_at_commit(repo, path, commit)
+        parsed = parse_version(text) if text else None
+        if parsed is not None:
+            previous.append((parsed, text))
+
+    if not previous:
+        return
+    highest, highest_text = max(previous)
+    if current <= highest:
+        errors.append(
+            f"'{name}': version {current_text} must be higher than the previous release "
+            f"{highest_text}; bump the version in package.json"
+        )
 
 def owner_of(repo_url):
     m = REPO_RE.match(repo_url or "")
@@ -40,13 +95,13 @@ def check_package(repo_url, sha, path, name):
         git("fetch", "-q", "--depth", "1", repo_url, sha, cwd=tmp)
     except subprocess.CalledProcessError:
         errors.append(f"'{name}': cannot fetch commit {sha[:8]} from {repo_url}")
-        return
+        return None
     pkg_path = f"{path}/package.json" if path else "package.json"
     try:
         pkg = json.loads(git("show", f"FETCH_HEAD:{pkg_path}", cwd=tmp))
     except (subprocess.CalledProcessError, json.JSONDecodeError):
         errors.append(f"'{name}': {pkg_path} missing or invalid at {sha[:8]}")
-        return
+        return None
     if pkg.get("name") != name:
         errors.append(f"'{name}': {pkg_path} name is '{pkg.get('name')}', expected '{name}'")
     if not str(pkg.get("description", "")).strip():
@@ -63,6 +118,7 @@ def check_package(repo_url, sha, path, name):
             errors.append(f"'{name}': icon must be a relative .svg or .png path")
         elif subprocess.run(["git", "cat-file", "-e", f"FETCH_HEAD:{icon_path}"], cwd=tmp, capture_output=True).returncode != 0:
             errors.append(f"'{name}': icon file {icon_path} is missing at {sha[:8]}")
+    return pkg
 
 changes = git("diff", "--no-renames", "--name-status", f"{BASE_SHA}...{HEAD_SHA}").splitlines()
 for line in changes:
@@ -110,7 +166,10 @@ for line in changes:
     if not SHA_RE.match(entry.get("commit", "")):
         errors.append(f"'{name}': commit must be a full 40-character SHA")
     elif valid_path(path_value):
-        check_package(entry["repo"], entry["commit"], path_value, name)
+        pkg = check_package(entry["repo"], entry["commit"], path_value, name)
+        if pkg is not None:
+            base_entry = json.loads(base_raw) if base_raw is not None else None
+            check_version(name, pkg, entry, base_entry)
 
 def entries_at(rev):
     result = {}
