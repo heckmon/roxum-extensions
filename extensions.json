@@ -5,22 +5,22 @@
       "author": "heckmon",
       "repo": "https://github.com/heckmon/roxum-core",
       "path": "roxum-c-cpp",
-      "commit": "202737543c459c2e45937a321bbda1b8c1f3771b",
+      "commit": "8afa851b47943492bf0103118f832dcd9c485e30",
       "description": "Add LSP support to C, C++ and Objective C\nThe CCLS LSP server will be installed.",
-      "package_json": "https://raw.githubusercontent.com/heckmon/roxum-core/202737543c459c2e45937a321bbda1b8c1f3771b/roxum-c-cpp/package.json",
+      "package_json": "https://raw.githubusercontent.com/heckmon/roxum-core/8afa851b47943492bf0103118f832dcd9c485e30/roxum-c-cpp/package.json",
       "category": "lsp",
-      "icon": "https://raw.githubusercontent.com/heckmon/roxum-core/202737543c459c2e45937a321bbda1b8c1f3771b/roxum-c-cpp/asset/cpp.svg"
+      "icon": "https://raw.githubusercontent.com/heckmon/roxum-core/8afa851b47943492bf0103118f832dcd9c485e30/roxum-c-cpp/asset/cpp.svg"
     },
     {
       "name": "roxum-python",
       "author": "heckmon",
       "repo": "https://github.com/heckmon/roxum-core",
       "path": "roxum-python",
-      "commit": "202737543c459c2e45937a321bbda1b8c1f3771b",
+      "commit": "8afa851b47943492bf0103118f832dcd9c485e30",
       "description": "Add LSP support for the python language\nInstalls Astral's ty LSP server",
-      "package_json": "https://raw.githubusercontent.com/heckmon/roxum-core/202737543c459c2e45937a321bbda1b8c1f3771b/roxum-python/package.json",
+      "package_json": "https://raw.githubusercontent.com/heckmon/roxum-core/8afa851b47943492bf0103118f832dcd9c485e30/roxum-python/package.json",
       "category": "lsp",
-      "icon": "https://raw.githubusercontent.com/heckmon/roxum-core/202737543c459c2e45937a321bbda1b8c1f3771b/roxum-python/asset/ty.svg"
+      "icon": "https://raw.githubusercontent.com/heckmon/roxum-core/8afa851b47943492bf0103118f832dcd9c485e30/roxum-python/asset/ty.svg"
     }
   ],
   "count": 2
