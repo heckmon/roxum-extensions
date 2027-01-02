@@ -1,6 +1,7 @@
 name: verify
+
 on:
-  pull_request:
+  pull_request_target:
     branches: [main]
 
 permissions:
@@ -15,15 +16,19 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           path: base
+          persist-credentials: false
 
-      - name: Checkout PR head
+      - name: Checkout PR head (data only)
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
           path: head
           fetch-depth: 0
+          persist-credentials: false
 
       - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Validate submission
         env:
@@ -31,3 +36,21 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python base/scripts/validate.py
+
+      - name: Create app token
+        id: app-token
+        uses: actions/create-github-app-token@v1
+        with:
+          app-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Enable auto-merge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh pr merge "$PR_NUMBER" \
+            --repo "$GITHUB_REPOSITORY" \
+            --auto --squash \
+            --match-head-commit "$HEAD_SHA"
